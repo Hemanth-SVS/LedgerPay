@@ -198,7 +198,10 @@ async function refreshTransfers() {
     button.className = "transfer-link";
     button.type = "button";
     button.textContent = `${transfer.transfer_id.slice(0, 8)}…`;
-    button.addEventListener("click", () => selectTransfer(transfer.transfer_id));
+    button.addEventListener("click", () => {
+      setWorkspaceView("payments");
+      void selectTransfer(transfer.transfer_id);
+    });
     const idCell = document.createElement("td");
     idCell.append(button);
     const dateCell = document.createElement("td");
@@ -321,19 +324,58 @@ function schedulePoll() {
 }
 
 function setWorkspaceView(view) {
-  const mandates = view === "mandates";
-  $("#payments-view").hidden = mandates;
-  $("#mandates-view").hidden = !mandates;
+  const normalized = ["payments", "activity", "mandates", "accounts"].includes(view) ? view : "payments";
+  $("#payments-view").hidden = normalized !== "payments";
+  $("#activity-view").hidden = normalized !== "activity";
+  $("#mandates-view").hidden = normalized !== "mandates";
+  $("#accounts-view").hidden = normalized !== "accounts";
   document.querySelectorAll("[data-view]").forEach((link) => {
-    const active = link.dataset.view === view;
+    const active = link.dataset.view === normalized;
     link.classList.toggle("active", active);
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  $(".topbar > span").innerHTML = mandates
-    ? 'Mandates <span class="crumb">/</span> Spending policies'
-    : 'Payments <span class="crumb">/</span> Ledger';
-  if (mandates) void refreshMandates();
+  const crumbs = {
+    payments: 'Payments <span class="crumb">/</span> Ledger',
+    activity: 'Activity <span class="crumb">/</span> Recent transfers',
+    mandates: 'Mandates <span class="crumb">/</span> Spending policies',
+    accounts: 'Accounts <span class="crumb">/</span> Directory &amp; Audit',
+  };
+  $(".topbar > span").innerHTML = crumbs[normalized];
+  if (normalized === "mandates") void refreshMandates();
+  if (normalized === "activity") void refreshTransfers();
+  if (normalized === "accounts") void refreshAuditLogs();
+}
+
+async function refreshAuditLogs() {
+  const tbody = $("#audit-rows");
+  if (!tbody) return;
+  try {
+    const data = await api("/v1/audit-logs");
+    const items = data.items || [];
+    tbody.replaceChildren();
+    if (!items.length) {
+      const tr = document.createElement("tr");
+      const td = appendText(tr, "td", "No audit events recorded yet.", "empty");
+      td.colSpan = 4;
+      tbody.append(tr);
+      return;
+    }
+    items.forEach((entry) => {
+      const tr = document.createElement("tr");
+      appendText(tr, "td", formatTime(entry.created_at));
+      appendText(tr, "td", entry.actor || "anonymous");
+      appendText(tr, "td", entry.action || "—");
+      appendText(tr, "td", `${entry.resource_type}:${entry.resource_id}`);
+      tbody.append(tr);
+    });
+  } catch (err) {
+    tbody.replaceChildren();
+    const tr = document.createElement("tr");
+    const td = appendText(tr, "td", `Could not load audit logs: ${err.message}`, "empty");
+    td.colSpan = 4;
+    tbody.append(tr);
+  }
 }
 
 function appendText(parent, tag, text, className = "") {
@@ -513,12 +555,7 @@ $("#issue-mandate").addEventListener("click", async () => {
 document.querySelectorAll("[data-view]").forEach((button) => {
   button.addEventListener("click", () => setWorkspaceView(button.dataset.view));
 });
-document.querySelectorAll("[data-scroll]").forEach((button) => {
-  button.addEventListener("click", () => {
-    setWorkspaceView("payments");
-    document.getElementById(button.dataset.scroll)?.scrollIntoView({ behavior: "smooth" });
-  });
-});
+$("#refresh-audit")?.addEventListener("click", () => void refreshAuditLogs());
 
 $("#transfer-form").addEventListener("submit", (event) => {
   event.preventDefault();

@@ -15,8 +15,9 @@
       <p class="side-label">WORKSPACE</p>
       <nav aria-label="Main navigation">
         <button class="nav-link active" type="button" data-view="payments" aria-current="page"><span aria-hidden="true">◫</span> Payments</button>
-        <button class="nav-link" type="button" data-scroll="activity"><span aria-hidden="true">↕</span> Activity</button>
+        <button class="nav-link" type="button" data-view="activity"><span aria-hidden="true">↕</span> Activity</button>
         <button class="nav-link" type="button" data-view="mandates"><span aria-hidden="true">◈</span> Mandates</button>
+        <button class="nav-link" type="button" data-view="accounts"><span aria-hidden="true">◎</span> Accounts &amp; Audit</button>
       </nav>
       <div class="side-bottom"><span class="live-dot"></span> Local demo environment</div>
     </aside>
@@ -25,74 +26,87 @@
       <header class="topbar"><span>Payments <span class="crumb">/</span> Ledger</span><div class="top-status"><span class="live-dot"></span> System operational</div></header>
       <div class="content">
         <div id="payments-view">
-        <section class="page-heading" id="payments">
-          <div><p class="eyebrow">PAYMENT OPERATIONS</p><h1>Ledger</h1><p class="muted">Move funds and follow each transfer through the ledger.</p></div>
-          <button class="button secondary" id="refresh-all" type="button"><span aria-hidden="true">↻</span> Refresh</button>
-        </section>
+          <section class="page-heading" id="payments">
+            <div><p class="eyebrow">PAYMENT OPERATIONS</p><h1>Ledger</h1><p class="muted">Move funds and follow each transfer through the ledger.</p></div>
+            <button class="button secondary" id="refresh-all" type="button"><span aria-hidden="true">↻</span> Refresh</button>
+          </section>
 
-        <section class="metrics" aria-label="Ledger health">
-          <article class="metric"><span>Accounts</span><strong id="metric-accounts">—</strong><small>including treasury</small></article>
-          <article class="metric"><span>Customer balances</span><strong id="metric-customer">—</strong><small>total held</small></article>
-          <article class="metric"><span>Balance drift</span><strong id="metric-drift">—</strong><small>cache vs journal</small></article>
-          <article class="metric"><span>Events in inbox</span><strong id="metric-inbox">—</strong><small><span id="metric-pending">—</span> awaiting relay</small></article>
-        </section>
+          <section class="metrics" aria-label="Ledger health">
+            <article class="metric"><span>Accounts</span><strong id="metric-accounts">—</strong><small>including treasury</small></article>
+            <article class="metric"><span>Customer balances</span><strong id="metric-customer">—</strong><small>total held</small></article>
+            <article class="metric"><span>Balance drift</span><strong id="metric-drift">—</strong><small>cache vs journal</small></article>
+            <article class="metric"><span>Events in inbox</span><strong id="metric-inbox">—</strong><small><span id="metric-pending">—</span> awaiting relay</small></article>
+          </section>
 
-        <div class="workspace-grid">
-          <section class="panel transfer-panel" aria-labelledby="new-transfer-title">
-            <div class="panel-heading"><div><p class="eyebrow">NEW PAYMENT</p><h2 id="new-transfer-title">Create transfer</h2></div><span class="tag">Double-entry</span></div>
-            <form id="transfer-form" novalidate>
-              <div class="account-row">
-                <label>From account<input id="source-account" inputmode="numeric" type="text" value="1" autocomplete="off" required><small>Available balance <span id="source-balance">—</span></small></label>
-                <span class="arrow" aria-hidden="true">→</span>
-                <label>To account<input id="destination-account" inputmode="numeric" type="text" value="2" autocomplete="off" required><small>Available balance <span id="destination-balance">—</span></small></label>
+          <div class="workspace-grid" id="payments-grid">
+            <section class="panel transfer-panel" id="transfer-panel" aria-labelledby="new-transfer-title">
+              <div class="panel-heading"><div><p class="eyebrow">NEW PAYMENT</p><h2 id="new-transfer-title">Create transfer</h2></div><span class="tag">Double-entry</span></div>
+              <form id="transfer-form" novalidate>
+                <div class="account-row">
+                  <label>From account<input id="source-account" inputmode="numeric" type="text" value="1" autocomplete="off" required><small>Available balance <span id="source-balance">—</span></small></label>
+                  <span class="arrow" aria-hidden="true">→</span>
+                  <label>To account<input id="destination-account" inputmode="numeric" type="text" value="2" autocomplete="off" required><small>Available balance <span id="destination-balance">—</span></small></label>
+                </div>
+                <label class="amount-label">Amount<input id="amount" inputmode="decimal" type="text" value="10.00" autocomplete="off" required><small>Enter rupees. The ledger stores whole paise.</small></label>
+                <label class="key-label">Spending mandate <select id="mandate-select"><option value="">No mandate · direct transfer</option></select><small>Optional. A mandate constrains this transfer.</small></label>
+                <label class="key-label">Idempotency key<input id="idempotency-key" type="text" readonly aria-describedby="key-help"><small id="key-help">A unique key is created before each new transfer.</small></label>
+                <div class="form-actions"><button class="button primary" id="submit-transfer" type="submit">Send payment <span aria-hidden="true">→</span></button><button class="button secondary" id="retry-transfer" type="button" hidden>Retry safely</button><button class="button secondary" id="approve-transfer" type="button" hidden>Approve locally and continue</button><button class="button secondary" id="replay-transfer" type="button" hidden>Replay same request</button><button class="text-button" id="new-transfer" type="button" hidden>Start a new transfer</button></div>
+                <p class="notice" id="form-message" role="status" aria-live="polite">Your transfer and its journal entries commit together.</p>
+              </form>
+            </section>
+
+            <section class="panel selected-panel" id="selected-panel" aria-labelledby="selected-title">
+              <div class="panel-heading detail-heading"><div><p class="eyebrow">TRANSFER INSPECTOR</p><h2 id="selected-title">Select a transfer</h2><code id="selected-id" hidden></code></div><span id="detail-status" class="status-pill" hidden></span></div>
+              <div id="empty-detail" class="detail-empty">Send a payment on the left or pick a transfer from <strong>Activity</strong> to inspect its journal entries and delivery stages.</div>
+              <div id="transfer-detail" hidden>
+                <div class="stage-list" aria-label="Transfer processing stages">
+                  <div class="stage" id="stage-commit"><span class="stage-icon">1</span><div><strong>Ledger committed</strong><small>Transfer, balances and outbox intent</small></div><span class="stage-state">Waiting</span></div>
+                  <div class="stage" id="stage-publish"><span class="stage-icon">2</span><div><strong>Event published</strong><small>Outbox relay acknowledged by broker</small></div><span class="stage-state">Waiting</span></div>
+                  <div class="stage" id="stage-consume"><span class="stage-icon">3</span><div><strong>Event consumed</strong><small>Durable consumer inbox record</small></div><span class="stage-state">Waiting</span></div>
+                </div>
+                <div class="detail-columns">
+                  <div><div class="subheading"><h3>Journal entries</h3><span id="journal-sum">—</span></div><div class="table-wrap compact-table"><table><thead><tr><th>Account</th><th>Direction</th><th>Amount</th></tr></thead><tbody id="journal-rows"><tr><td colspan="3" class="empty">Loading journal…</td></tr></tbody></table></div><button class="text-button" id="load-more-lines" type="button" hidden>Load more entries</button></div>
+                  <div class="integrity-box"><span>Journal total</span><strong id="journal-total">—</strong><small id="journal-integrity">Entries must sum to zero.</small><button id="conflict-demo" class="button secondary full-width" type="button" disabled>Try changed amount with this key</button></div>
+                </div>
+                <div class="delivery-row"><p class="notice" id="delivery-message" role="status" aria-live="polite">Checking event delivery…</p><button id="refresh-status" class="text-button" type="button">Refresh status</button></div>
               </div>
-              <label class="amount-label">Amount<input id="amount" inputmode="decimal" type="text" value="10.00" autocomplete="off" required><small>Enter rupees. The ledger stores whole paise.</small></label>
-              <label class="key-label">Spending mandate <select id="mandate-select"><option value="">No mandate · direct transfer</option></select><small>Optional. A mandate constrains this transfer.</small></label>
-              <label class="key-label">Idempotency key<input id="idempotency-key" type="text" readonly aria-describedby="key-help"><small id="key-help">A unique key is created before each new transfer.</small></label>
-              <div class="form-actions"><button class="button primary" id="submit-transfer" type="submit">Send payment <span aria-hidden="true">→</span></button><button class="button secondary" id="retry-transfer" type="button" hidden>Retry safely</button><button class="button secondary" id="approve-transfer" type="button" hidden>Approve locally and continue</button><button class="button secondary" id="replay-transfer" type="button" hidden>Replay same request</button><button class="text-button" id="new-transfer" type="button" hidden>Start a new transfer</button></div>
-              <p class="notice" id="form-message" role="status" aria-live="polite">Your transfer and its journal entries commit together.</p>
-            </form>
-          </section>
-
-          <section class="panel activity-panel" id="activity" aria-labelledby="activity-title">
-            <div class="panel-heading"><div><p class="eyebrow">LEDGER ACTIVITY</p><h2 id="activity-title">Recent transfers</h2></div><button class="icon-button" id="refresh-transfers" type="button" aria-label="Refresh transfers">↻</button></div>
-            <div class="table-wrap"><table><thead><tr><th>Transfer</th><th>Created</th><th>Status</th></tr></thead><tbody id="transfer-rows"><tr><td colspan="3" class="empty">Loading transfers…</td></tr></tbody></table></div>
-          </section>
-        </div>
-
-        <section class="panel selected-panel" aria-labelledby="selected-title">
-          <div class="panel-heading detail-heading"><div><p class="eyebrow">TRANSFER DETAILS</p><h2 id="selected-title">Select a transfer</h2><code id="selected-id" hidden></code></div><span id="detail-status" class="status-pill" hidden></span></div>
-          <div id="empty-detail" class="detail-empty">Choose a transfer from recent activity, or send a payment to inspect its journal and delivery stages.</div>
-          <div id="transfer-detail" hidden>
-            <div class="stage-list" aria-label="Transfer processing stages">
-              <div class="stage" id="stage-commit"><span class="stage-icon">1</span><div><strong>Ledger committed</strong><small>Transfer, balances and outbox intent</small></div><span class="stage-state">Waiting</span></div>
-              <div class="stage" id="stage-publish"><span class="stage-icon">2</span><div><strong>Event published</strong><small>Outbox relay acknowledged by broker</small></div><span class="stage-state">Waiting</span></div>
-              <div class="stage" id="stage-consume"><span class="stage-icon">3</span><div><strong>Event consumed</strong><small>Durable consumer inbox record</small></div><span class="stage-state">Waiting</span></div>
-            </div>
-            <div class="detail-columns">
-              <div><div class="subheading"><h3>Journal entries</h3><span id="journal-sum">—</span></div><div class="table-wrap"><table><thead><tr><th>Account</th><th>Direction</th><th>Amount</th></tr></thead><tbody id="journal-rows"><tr><td colspan="3" class="empty">Loading journal…</td></tr></tbody></table></div><button class="text-button" id="load-more-lines" type="button" hidden>Load more entries</button></div>
-              <div class="integrity-box"><span>Journal total</span><strong id="journal-total">—</strong><small id="journal-integrity">Entries must sum to zero.</small><button id="conflict-demo" class="button secondary full-width" type="button" disabled>Try changed amount with this key</button></div>
-            </div>
-            <div class="delivery-row"><p class="notice" id="delivery-message" role="status" aria-live="polite">Checking event delivery…</p><button id="refresh-status" class="text-button" type="button">Refresh status</button></div>
+            </section>
           </div>
-        </section>
-
-        <section class="panel account-panel" aria-labelledby="account-title">
-          <div class="panel-heading"><div><p class="eyebrow">ACCOUNT LOOKUP</p><h2 id="account-title">Check a balance</h2></div></div>
-          <form id="account-form" class="lookup-form"><label for="lookup-account">Account ID</label><input id="lookup-account" inputmode="numeric" type="text" value="1"><button class="button secondary" type="submit">Look up</button><output id="lookup-result" aria-live="polite"></output></form>
-        </section>
-
         </div>
+
+        <section id="activity-view" class="activity-view" hidden aria-labelledby="activity-title">
+          <div class="page-heading"><div><p class="eyebrow">LEDGER ACTIVITY</p><h1 id="activity-title">Recent transfers</h1><p class="muted">Click any transfer to inspect its journal entries and delivery stages.</p></div><button class="button secondary" id="refresh-transfers" type="button"><span aria-hidden="true">↻</span> Refresh transfers</button></div>
+          <section class="panel activity-panel" id="activity">
+            <div class="table-wrap scrollable-table"><table><thead><tr><th>Transfer</th><th>Created</th><th>Status</th></tr></thead><tbody id="transfer-rows"><tr><td colspan="3" class="empty">Loading transfers…</td></tr></tbody></table></div>
+          </section>
+        </section>
 
         <section id="mandates-view" class="mandates-view" hidden aria-labelledby="mandates-title">
           <div class="page-heading"><div><p class="eyebrow">POLICY OPERATIONS</p><h1 id="mandates-title">Spending mandates</h1><p class="muted">Compile a constrained instruction, issue it, then enforce it at transfer time.</p></div><button class="button secondary" id="refresh-mandates" type="button">Refresh mandates</button></div>
           <div class="mandate-grid">
-            <section class="panel" aria-labelledby="principal-title"><div class="panel-heading"><div><p class="eyebrow">DEMO IDENTITY</p><h2 id="principal-title">Create a principal</h2></div></div><form id="principal-form" class="stack-form"><label>Name<input id="principal-name" value="LedgerPay demo agent" required maxlength="80"></label><label>Kind<select id="principal-kind"><option value="agent">Agent</option><option value="person">Person</option><option value="service">Service</option></select></label><button class="button secondary" type="submit">Create principal</button><p id="principal-message" class="notice" role="status" aria-live="polite">A principal is required before a mandate can be issued.</p><output id="principal-result"></output></form></section>
-            <section class="panel" aria-labelledby="compile-title"><div class="panel-heading"><div><p class="eyebrow">SUPPORTED INSTRUCTION</p><h2 id="compile-title">Preview and issue</h2></div><span class="tag">Deterministic parser</span></div><form id="mandate-form" class="stack-form"><label>Spending instruction<textarea id="mandate-instruction" rows="3" required>payer 1, 50 rupees per payment, total 80, payee 42, for 7 days</textarea><small>Supported: payer, rupees per payment, total budget, payee account and duration in days.</small></label><div class="form-actions"><button class="button secondary" id="preview-mandate" type="submit">Preview instruction</button><button class="button primary" id="issue-mandate" type="button" disabled>Issue mandate</button></div><p id="mandate-message" class="notice" role="status" aria-live="polite">Preview the rule before issuing a signed mandate.</p><pre id="mandate-preview" class="preview-box" hidden></pre></form></section>
+            <div class="mandate-left-col">
+              <section class="panel" aria-labelledby="principal-title"><div class="panel-heading"><div><p class="eyebrow">DEMO IDENTITY</p><h2 id="principal-title">Create a principal</h2></div></div><form id="principal-form" class="stack-form"><label>Name<input id="principal-name" value="LedgerPay demo agent" required maxlength="80"></label><label>Kind<select id="principal-kind"><option value="agent">Agent</option><option value="person">Person</option><option value="service">Service</option></select></label><button class="button secondary" type="submit">Create principal</button><p id="principal-message" class="notice" role="status" aria-live="polite">A principal is required before a mandate can be issued.</p><output id="principal-result"></output></form></section>
+              <section class="panel" aria-labelledby="compile-title"><div class="panel-heading"><div><p class="eyebrow">SUPPORTED INSTRUCTION</p><h2 id="compile-title">Preview and issue</h2></div><span class="tag">Deterministic parser</span></div><form id="mandate-form" class="stack-form"><label>Spending instruction<textarea id="mandate-instruction" rows="3" required>payer 1, 50 rupees per payment, total 80, payee 42, for 7 days</textarea><small>Supported: payer, rupees per payment, total budget, payee account and duration in days.</small></label><div class="form-actions"><button class="button secondary" id="preview-mandate" type="submit">Preview instruction</button><button class="button primary" id="issue-mandate" type="button" disabled>Issue mandate</button></div><p id="mandate-message" class="notice" role="status" aria-live="polite">Preview the rule before issuing a signed mandate.</p><pre id="mandate-preview" class="preview-box" hidden></pre></form></section>
+            </div>
+            <section class="panel mandate-list-panel"><div class="panel-heading"><div><p class="eyebrow">ISSUED POLICIES</p><h2>Mandate register</h2></div><span class="tag">Refreshes from API</span></div><div id="mandate-list" class="mandate-list"><p class="empty">Loading mandates…</p></div></section>
           </div>
-          <section class="panel mandate-list-panel"><div class="panel-heading"><div><p class="eyebrow">ISSUED POLICIES</p><h2>Mandate register</h2></div><span class="tag">Refreshes from API</span></div><div id="mandate-list" class="mandate-list"><p class="empty">Loading mandates…</p></div></section>
           <section class="mandate-demo-note"><strong>Walkthrough</strong><p>The sample authorizes ₹50 per payment, capped at ₹80, for payee account 42. Pay ₹50 once, replay the same request, then try a fresh ₹50 payment to see the cumulative limit deny it. Approval buttons are local demo actions; they do not authenticate a real customer.</p></section>
         </section>
+
+        <section id="accounts-view" class="accounts-view" hidden aria-labelledby="account-title">
+          <div class="page-heading"><div><p class="eyebrow">DIRECTORY &amp; COMPLIANCE</p><h1 id="account-title">Accounts &amp; Audit</h1><p class="muted">Inspect individual account balances and immutable system audit logs.</p></div><button class="button secondary" id="refresh-audit" type="button"><span aria-hidden="true">↻</span> Refresh audit</button></div>
+          <div class="accounts-grid">
+            <section class="panel account-panel" aria-labelledby="lookup-title">
+              <div class="panel-heading"><div><p class="eyebrow">ACCOUNT LOOKUP</p><h2 id="lookup-title">Check a balance</h2></div></div>
+              <form id="account-form" class="lookup-form"><label for="lookup-account">Account ID</label><input id="lookup-account" inputmode="numeric" type="text" value="1"><button class="button secondary" type="submit">Look up</button><output id="lookup-result" aria-live="polite"></output></form>
+            </section>
+            <section class="panel audit-panel" aria-labelledby="audit-title">
+              <div class="panel-heading"><div><p class="eyebrow">SECURITY &amp; GOVERNANCE</p><h2 id="audit-title">Audit log</h2></div><span class="tag">Immutable</span></div>
+              <div class="table-wrap scrollable-table"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Resource</th></tr></thead><tbody id="audit-rows"><tr><td colspan="4" class="empty">Open this tab to load audit logs…</td></tr></tbody></table></div>
+            </section>
+          </div>
+        </section>
+
         <footer>LedgerPay local demonstration <span>Amounts are shown in Indian rupees</span></footer>
       </div>
     </main>
