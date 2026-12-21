@@ -16,7 +16,7 @@ test:
 	docker compose --profile test run --rm integration-test
 
 bench:
-	python bench.py --base http://127.0.0.1:8080 --n 1000 --workers 32
+	python scripts/bench.py --base http://127.0.0.1:8080 --n 1000 --workers 32
 
 demo:
 	python scripts/e2e.py

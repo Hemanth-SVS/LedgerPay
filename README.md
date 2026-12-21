@@ -81,7 +81,7 @@ python -m unittest discover -s sdk/python -p "test_*.py" -v
 
 # Containerized integration & chaos tests (requires Docker)
 docker compose --profile test run --rm integration-test
-python bench.py --n 1000 --workers 32
+python scripts/bench.py --n 1000 --workers 32
 python scripts/chaos.py --n 500 --workers 32
 python scripts/smoke.py
 docker compose --profile tools run --build --rm reconcile
@@ -132,4 +132,36 @@ To stop and preserve volumes: `docker compose down`. To wipe volumes: `docker co
 | `IDEMPOTENCY_TTL_HOURS` | `72` | Retention window for `cmd/cleanup` |
 | `OUTBOX_TTL_HOURS` | `168` | Retention window for published outbox rows |
 
-See [PROJECT_GUIDE.md](PROJECT_GUIDE.md) for the deep-dive architecture walkthrough, invariants, and design trade-offs.
+See [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) for the deep-dive architecture walkthrough, invariants, and design trade-offs.
+
+---
+
+## Project Structure
+
+```text
+LedgerPay/
+├── .github/workflows/ci.yml   # Automated Go vet, unit tests, and Postgres integration tests
+├── cmd/                       # Microservice & CLI entrypoints
+│   ├── gateway/               # Reverse proxy, round-robin failover, Redis rate limiter
+│   ├── ledger/                # Core HTTP API & embedded dashboard server
+│   ├── relay/                 # Transactional outbox -> Redpanda/Kafka publisher
+│   ├── consumer/              # Idempotent inbox consumer + DLQ handler
+│   ├── reconcile/             # Conservation & balance-drift verifier
+│   ├── cleanup/               # TTL retention job for idempotency_keys & outbox
+│   └── seed/                  # Demo account & opening balance seeder
+├── internal/                  # Private domain & platform packages
+│   ├── audit/                 # Immutable audit_logs store
+│   ├── cache/                 # Zero-dependency Redis RESP2 client
+│   ├── httpapi/               # REST handlers, API key auth, and embedded web/ UI
+│   ├── ledger/                # ACID double-entry transfer & journal engine
+│   ├── mandate/               # Ed25519 policy compiler, signer, and verifier
+│   ├── obs/                   # Structured JSON slog, security headers, Prometheus /metrics
+│   ├── rails/                 # HMAC-SHA256 pay-in webhook verifier
+│   └── store/                 # PostgreSQL connection pool & advisory-locked migrator
+├── migrations/                # Embedded SQL schema migrations (001..006)
+├── sdk/python/                # Python Agent SDK + unittest suite
+├── scripts/                   # E2E, mandate smoke, chaos, and benchmark scripts
+├── docs/                      # Architecture guide & screenshots
+├── Dockerfile                 # Multi-stage Go binary builder
+└── docker-compose.yml         # Full local stack (Postgres, Redis, Redpanda, services)
+```
