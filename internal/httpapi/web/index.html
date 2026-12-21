@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f5f7">
-  <title>LedgerPay · Payment ledger</title>
+  <title>LedgerPay · Agentic Payment Infrastructure</title>
   <link rel="stylesheet" href="/assets/app.css">
   <script src="/assets/app.js" defer></script>
 </head>
@@ -19,7 +19,7 @@
         <button class="nav-link" type="button" data-view="mandates"><span aria-hidden="true">◈</span> Mandates</button>
         <button class="nav-link" type="button" data-view="accounts"><span aria-hidden="true">◎</span> Accounts &amp; Audit</button>
       </nav>
-      <div class="side-bottom"><span class="live-dot"></span> Local demo environment</div>
+      <div class="side-bottom"><span class="live-dot"></span> AI-Agent Payment Engine</div>
     </aside>
 
     <main>
@@ -27,8 +27,15 @@
       <div class="content">
         <div id="payments-view">
           <section class="page-heading" id="payments">
-            <div><p class="eyebrow">PAYMENT OPERATIONS</p><h1>Ledger</h1><p class="muted">Move funds and follow each transfer through the ledger.</p></div>
+            <div><p class="eyebrow">AGENTIC PAYMENT INFRASTRUCTURE</p><h1>Ledger &amp; Agent Pay</h1><p class="muted">ACID double-entry ledger with idempotent retries, Redpanda outbox, and Ed25519 agent spending mandates.</p></div>
             <button class="button secondary" id="refresh-all" type="button"><span aria-hidden="true">↻</span> Refresh</button>
+          </section>
+
+          <section class="demo-presets" aria-label="1-click demos">
+            <span class="preset-label">Quick demos:</span>
+            <button class="preset-pill" id="preset-direct" type="button">1. Send ₹10 (Payer #1 → Payee #2)</button>
+            <button class="preset-pill" id="preset-x402" type="button">2. Run x402 Metered AI Tool (₹1.00 → #10000)</button>
+            <button class="preset-pill" id="preset-mandates-tab" type="button">3. Configure Agent Spending Limits →</button>
           </section>
 
           <section class="metrics" aria-label="Ledger health">
@@ -43,9 +50,9 @@
               <div class="panel-heading"><div><p class="eyebrow">NEW PAYMENT</p><h2 id="new-transfer-title">Create transfer</h2></div><span class="tag">Double-entry</span></div>
               <form id="transfer-form" novalidate>
                 <div class="account-row">
-                  <label>From account<input id="source-account" inputmode="numeric" type="text" value="1" autocomplete="off" required><small>Available balance <span id="source-balance">—</span></small></label>
+                  <label>From account<input id="source-account" inputmode="numeric" type="text" value="1" autocomplete="off" required><small>#1 Demo User · Bal <span id="source-balance">—</span></small></label>
                   <span class="arrow" aria-hidden="true">→</span>
-                  <label>To account<input id="destination-account" inputmode="numeric" type="text" value="2" autocomplete="off" required><small>Available balance <span id="destination-balance">—</span></small></label>
+                  <label>To account<input id="destination-account" inputmode="numeric" type="text" value="2" autocomplete="off" required><small>#2 Payee / #42 Merchant · Bal <span id="destination-balance">—</span></small></label>
                 </div>
                 <label class="amount-label">Amount<input id="amount" inputmode="decimal" type="text" value="10.00" autocomplete="off" required><small>Enter rupees. The ledger stores whole paise.</small></label>
                 <label class="key-label">Spending mandate <select id="mandate-select"><option value="">No mandate · direct transfer</option></select><small>Optional. A mandate constrains this transfer.</small></label>
@@ -70,6 +77,7 @@
                 </div>
                 <div class="delivery-row"><p class="notice" id="delivery-message" role="status" aria-live="polite">Checking event delivery…</p><button id="refresh-status" class="text-button" type="button">Refresh status</button></div>
               </div>
+              <pre id="x402-result" class="preview-box x402-box" hidden></pre>
             </section>
           </div>
         </div>
@@ -86,7 +94,7 @@
           <div class="mandate-grid">
             <div class="mandate-left-col">
               <section class="panel" aria-labelledby="principal-title"><div class="panel-heading"><div><p class="eyebrow">DEMO IDENTITY</p><h2 id="principal-title">Create a principal</h2></div></div><form id="principal-form" class="stack-form"><label>Name<input id="principal-name" value="LedgerPay demo agent" required maxlength="80"></label><label>Kind<select id="principal-kind"><option value="agent">Agent</option><option value="person">Person</option><option value="service">Service</option></select></label><button class="button secondary" type="submit">Create principal</button><p id="principal-message" class="notice" role="status" aria-live="polite">A principal is required before a mandate can be issued.</p><output id="principal-result"></output></form></section>
-              <section class="panel" aria-labelledby="compile-title"><div class="panel-heading"><div><p class="eyebrow">SUPPORTED INSTRUCTION</p><h2 id="compile-title">Preview and issue</h2></div><span class="tag">Deterministic parser</span></div><form id="mandate-form" class="stack-form"><label>Spending instruction<textarea id="mandate-instruction" rows="3" required>payer 1, 50 rupees per payment, total 80, payee 42, for 7 days</textarea><small>Supported: payer, rupees per payment, total budget, payee account and duration in days.</small></label><div class="form-actions"><button class="button secondary" id="preview-mandate" type="submit">Preview instruction</button><button class="button primary" id="issue-mandate" type="button" disabled>Issue mandate</button></div><p id="mandate-message" class="notice" role="status" aria-live="polite">Preview the rule before issuing a signed mandate.</p><pre id="mandate-preview" class="preview-box" hidden></pre></form></section>
+              <section class="panel" aria-labelledby="compile-title"><div class="panel-heading"><div><p class="eyebrow">SUPPORTED INSTRUCTION</p><h2 id="compile-title">Preview and issue</h2></div><span class="tag">Ed25519 Signed</span></div><div class="preset-row"><button class="preset-pill" id="preset-cap" type="button">Preset: ₹50/tx, ₹80 cap</button><button class="preset-pill" id="preset-stepup" type="button">Preset: Human Step-Up (&gt; ₹10)</button></div><form id="mandate-form" class="stack-form"><label>Spending instruction<textarea id="mandate-instruction" rows="3" required>payer 1, 50 rupees per payment, total 80, payee 42, for 7 days</textarea><small>Supported: payer, rupees per payment, total budget, payee account and duration in days.</small></label><div class="form-actions"><button class="button secondary" id="preview-mandate" type="submit">Preview instruction</button><button class="button primary" id="issue-mandate" type="button" disabled>Issue mandate</button></div><p id="mandate-message" class="notice" role="status" aria-live="polite">Preview the rule before issuing a signed mandate.</p><pre id="mandate-preview" class="preview-box" hidden></pre></form></section>
             </div>
             <section class="panel mandate-list-panel"><div class="panel-heading"><div><p class="eyebrow">ISSUED POLICIES</p><h2>Mandate register</h2></div><span class="tag">Refreshes from API</span></div><div id="mandate-list" class="mandate-list"><p class="empty">Loading mandates…</p></div></section>
           </div>

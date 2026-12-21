@@ -557,6 +557,63 @@ document.querySelectorAll("[data-view]").forEach((button) => {
 });
 $("#refresh-audit")?.addEventListener("click", () => void refreshAuditLogs());
 
+$("#preset-direct")?.addEventListener("click", () => {
+  setWorkspaceView("payments");
+  $("#source-account").value = "1";
+  $("#destination-account").value = "2";
+  $("#amount").value = "10.00";
+  $("#mandate-select").value = "";
+  void refreshAccountBalances();
+  showMessage("Ready: click Send payment to commit ₹10.00 and watch all 3 delivery stages.", "info");
+});
+
+$("#preset-mandates-tab")?.addEventListener("click", () => setWorkspaceView("mandates"));
+
+$("#preset-cap")?.addEventListener("click", () => {
+  $("#mandate-instruction").value = "payer 1, 50 rupees per payment, total 80, payee 42, for 7 days";
+  $("#preview-mandate").click();
+});
+
+$("#preset-stepup")?.addEventListener("click", () => {
+  $("#mandate-instruction").value = "payer 2, 100 rupees per payment, total 100, payee 42, confirm above 10, for 7 days";
+  $("#preview-mandate").click();
+});
+
+$("#preset-x402")?.addEventListener("click", async () => {
+  const box = $("#x402-result");
+  const mandateID = $("#mandate-select").value;
+  const payerID = Number.parseInt($("#source-account").value.trim() || "1", 10) || 1;
+  if (!box) return;
+  box.hidden = false;
+  if (!mandateID) {
+    box.textContent = "Calling GET /v1/metered/search without a mandate (x402 quote)...";
+    try {
+      const res = await fetch("/v1/metered/search");
+      const data = await res.json();
+      box.textContent = `HTTP ${res.status} Payment Required (x402 Quote)\n` + JSON.stringify(data, null, 2) +
+        "\n\nTip: Issue a mandate for payee 10000 in Mandates, select it in Spending mandate, and click this again to settle ₹1.00!";
+    } catch (err) {
+      box.textContent = `x402 quote failed: ${err.message}`;
+    }
+    return;
+  }
+  box.textContent = "Settling ₹1.00 x402 metered search via mandate...";
+  try {
+    const data = await api("/v1/metered/search", {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ mandate_id: mandateID, payer_account_id: payerID, query: "agentic ledger" }),
+    });
+    box.textContent = "HTTP 200 OK · x402 Settled Atomically\n" + JSON.stringify(data, null, 2);
+    if (data.settlement?.transfer_id) {
+      await selectTransfer(data.settlement.transfer_id, data.settlement);
+    }
+    await Promise.all([refreshSummary(), refreshAccountBalances()]);
+  } catch (err) {
+    box.textContent = `x402 settlement rejected: ${err.message}`;
+  }
+});
+
 $("#transfer-form").addEventListener("submit", (event) => {
   event.preventDefault();
   try {
