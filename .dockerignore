@@ -1,0 +1,7 @@
+.git
+bin
+*.md
+*.py[cod]
+__pycache__/
+bench.py
+.github

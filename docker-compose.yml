@@ -1,0 +1,217 @@
+name: ledgerpay
+
+services:
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.1
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --default-log-level=info
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "19092:19092"
+    volumes:
+      - redpandadata:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk -X brokers=localhost:9092 cluster info >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redpanda-init:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if rpk -X brokers=redpanda:9092 topic describe transfer-events >/dev/null 2>&1; then
+          echo "transfer-events topic already exists"
+        else
+          rpk -X brokers=redpanda:9092 topic create transfer-events --partitions 3 --replicas 1
+        fi
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ledger
+      POSTGRES_DB: ledgerpay
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledger -d ledgerpay"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  ledger-1:
+    build: { context: ., args: { BIN: ledger } }
+    environment:
+      DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledgerpay?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      MANDATE_SIGNING_SEED: ${MANDATE_SIGNING_SEED:-ledgerpay-local-dev-seed}
+      LISTEN_ADDR: :8080
+      REPLICA_NAME: ledger-1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ledger-2:
+    build: { context: ., args: { BIN: ledger } }
+    environment:
+      DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledgerpay?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      MANDATE_SIGNING_SEED: ${MANDATE_SIGNING_SEED:-ledgerpay-local-dev-seed}
+      LISTEN_ADDR: :8080
+      REPLICA_NAME: ledger-2
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ledger-3:
+    build: { context: ., args: { BIN: ledger } }
+    environment:
+      DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledgerpay?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      MANDATE_SIGNING_SEED: ${MANDATE_SIGNING_SEED:-ledgerpay-local-dev-seed}
+      LISTEN_ADDR: :8080
+      REPLICA_NAME: ledger-3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  gateway:
+    build: { context: ., args: { BIN: gateway } }
+    environment:
+      LEDGER_UPSTREAMS: http://ledger-1:8080,http://ledger-2:8080,http://ledger-3:8080
+      REDIS_URL: redis://redis:6379
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-300}
+      LISTEN_ADDR: :8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      - ledger-1
+      - ledger-2
+      - ledger-3
+      - redis
+
+  relay:
+    build: { context: ., args: { BIN: relay } }
+    environment:
+      DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledgerpay?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_TOPIC: transfer-events
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  consumer:
+    build: { context: ., args: { BIN: consumer } }
+    environment:
+      DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledgerpay?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_TOPIC: transfer-events
+      KAFKA_GROUP_ID: ledgerpay-inbox-v1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  reconcile:
+    build: { context: ., args: { BIN: reconcile } }
+    environment:
+      DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledgerpay?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles: ["tools"]
+
+  cleanup:
+    build: { context: ., args: { BIN: cleanup } }
+    environment:
+      DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledgerpay?sslmode=disable
+      IDEMPOTENCY_TTL_HOURS: ${IDEMPOTENCY_TTL_HOURS:-72}
+      OUTBOX_TTL_HOURS: ${OUTBOX_TTL_HOURS:-168}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles: ["tools"]
+
+  seed:
+    build: { context: ., args: { BIN: seed } }
+    environment:
+      DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledgerpay?sslmode=disable
+      ACCOUNT_COUNT: "10000"
+      OPENING_BALANCE: "100000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles: ["tools"]
+
+  integration-test:
+    image: golang:1.27.4-bookworm
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    environment:
+      TEST_DATABASE_URL: postgres://ledger:ledger@postgres-test:5432/ledgerpay_test?sslmode=disable
+    command: ["go", "test", "-mod=readonly", "./..."]
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+    profiles: ["test"]
+
+  postgres-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ledger
+      POSTGRES_DB: ledgerpay_test
+    volumes:
+      - testpgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledger -d ledgerpay_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    profiles: ["test"]
+
+volumes:
+  pgdata:
+  redpandadata:
+  testpgdata:

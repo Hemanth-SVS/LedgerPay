@@ -1,0 +1,1 @@
+ALTER TABLE mandates ADD COLUMN IF NOT EXISTS policy_sig BYTEA;

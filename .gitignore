@@ -1,0 +1,9 @@
+bin/
+*.exe
+*.test
+*.py[cod]
+__pycache__/
+.env
+pgdata/
+.idea/
+.vscode/
